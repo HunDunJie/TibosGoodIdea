@@ -90,6 +90,14 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
     assert.ok(exited); assert.equal(controller.exitCode,0); assert.equal(await page.locator('#codex-bottom-bar-metrics').count(),0);
     assert.equal(process.kill(worker.workerPid,0),true,'restoring layout must not kill independent reminder');
     await page.reload(); await sleep(150); assert.equal(await page.locator('#codex-bottom-bar-metrics').count(),0);
+    // Codex can disable the rail entirely. The sidebar and the shell are independent.
+    await page.evaluate(()=>{
+      const frame=document.querySelector('[data-app-shell-frame]');
+      frame.setAttribute('data-app-shell-feature-navigation','false');
+      frame.innerHTML='<div data-app-shell-workspace-row style="flex:1;display:flex;min-height:0"><aside data-sidebar-navigation-root style="width:260px;overflow:hidden;contain:layout"><button>Profile</button></aside><main data-app-shell-workspace style="flex:1"></main></div>';
+    });
+    const unrelated=await browser.newPage();
+    await unrelated.setContent('<div data-app-shell-frame><nav></nav><main data-app-shell-workspace></main></div>');
     // Simulate elapsed grace time only in the isolated controller, then close its client.
     const clockFlag=path.join(runtime,'advance-clock'),clockModule=path.join(runtime,'clock.mjs');
     await fs.writeFile(clockModule,`import {existsSync} from 'node:fs';const realNow=Date.now;Date.now=()=>realNow()+(existsSync(${JSON.stringify(clockFlag)})?121000:0);`);
@@ -97,6 +105,20 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
     controller=spawn(process.execPath,['--import',pathToFileURL(clockModule).href,path.join(root,'controller.mjs'),'--port','9557','--state-dir',runtime,'--no-features'],{windowsHide:true,stdio:['ignore','pipe','pipe']});
     controller.on('exit',()=>{exited=true});controller.stdout.on('data',c=>output+=c);controller.stderr.on('data',c=>output+=c);
     await page.waitForFunction(()=>window.__codexBottomBar?.status().attached,null,{timeout:12000});
+    await page.waitForFunction(()=>document.querySelector('#codex-bottom-bar-metrics')?.style.left==='8px');
+    assert.deepEqual(await page.evaluate(()=>{
+      const sidebar=document.querySelector('[data-sidebar-navigation-root]');
+      const metrics=document.querySelector('#codex-bottom-bar-metrics');
+      const row=document.querySelector('[data-app-shell-workspace-row]');
+      const r=metrics.getBoundingClientRect();
+      return [sidebar.offsetWidth,getComputedStyle(sidebar).overflow,getComputedStyle(sidebar).contain,r.left,r.bottom,r.height,row.getBoundingClientRect().bottom];
+    }),[260,'hidden','layout',8,900,40,860]);
+    assert.equal(await unrelated.evaluate(()=>typeof window.__cqbHost),'undefined');
+    await page.evaluate(()=>document.querySelector('[data-sidebar-navigation-root]').remove());
+    await page.waitForTimeout(120);
+    assert.equal(await page.locator('#codex-bottom-bar-metrics').count(),1);
+    assert.equal(await page.evaluate(()=>window.__codexBottomBar.status().attached),true);
+    await unrelated.close();
     await fs.writeFile(clockFlag,'advance');await browser.close();
     for(let i=0;i<100&&!exited;i++)await sleep(100);
     assert.ok(exited,'A closed client must not leave stale CDP entries keeping the controller alive');

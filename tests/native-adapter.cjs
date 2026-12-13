@@ -79,6 +79,17 @@ export const hs='hosts',hc='clients';export function monitorInit(){}
           p.quotaFetch='nativeQuota';p.references.nativeQuota={id:'fixture',export:'fetchQuota'};
           p.initEvents='__cqbReady';p.initSend=[];p.monitor.init=[];p.navigationMode='native-method';
           if(contract==='composer-input')p.composerContracts=[contract];
+          if(contract==='composer-input'){
+            const frame=document.querySelector('[data-app-shell-frame]');
+            frame.setAttribute('data-app-shell-feature-navigation','false');
+            frame.querySelector('nav').remove();
+            const row=document.createElement('div');row.setAttribute('data-app-shell-workspace-row','');
+            const main=frame.querySelector('main');main.setAttribute('data-app-shell-workspace','');
+            row.append(main);frame.append(row);
+            const memo=value=>({memoizedState:[value,[]]});
+            frame.__reactFiber$fixture={memoizedState:{...memo(composerStore),next:memo(rootStore)}};
+            composer.__reactFiber$fixture.memoizedState={...memo(rootStore),next:memo(composerStore)};
+          }
           const entry=document.createElement('script');entry.type='module';entry.src='/assets/runtime-fixture.js';document.head.append(entry);
         }
         const initial=key=>({module:'initial.js',export:key});
@@ -137,12 +148,13 @@ export const hs='hosts',hc='clients';export function monitorInit(){}
     });
     assert.equal((await page.evaluate(()=>window.__cqbNativeFeatures.validateSend())).available,false);
     assert.equal((await page.evaluate(()=>window.__cqbNativeFeatures.sendRound())).sent,0);
-    await setup('rspack','账户','memory','scoped');
+    await setup('rspack','账户','memory','scoped','composer-input');
     await page.evaluate(()=>{
       Object.assign(window.__codexBottomBarBindings,{conversationTemplate:{id:'fixture',export:'localTemplate'},conversationRoutes:['local']});
       fixture.lastEvent='active-turn';fixture.navigation.pathname='/local/memory-id';
     });
     await page.addScriptTag({path:path.join(root,'bottom-bar.js')});
+    await page.waitForFunction(()=>window.__codexBottomBar?.status().dataAvailable);
     await page.locator('[data-cqb-slot="resets"]').click();
     await page.waitForFunction(()=>fixture.usageOpens===1);
     await page.evaluate(()=>fixture.usageOptions.onResetComplete());

@@ -1,12 +1,12 @@
 # Tibo’s Good Idea — Codex 额度底栏与桌面皮肤
 
-Codex 已拆分界面资源。若旧版无法识别客户端，请手动安装最新 Windows 完整包，见[升级说明](docs/release-notes-0.8.0-rc.29.md)。rc.27 及更早版本还需通过这次手动升级更换签名公钥。
+Codex 已拆分界面资源。若旧版无法识别客户端，请手动安装最新 Windows 完整包，见[升级说明](docs/release-notes-0.8.0-rc.30.md)。rc.27 及更早版本还需通过这次手动升级更换签名公钥。
 
 [English](README.en.md) · [中文安装说明](QUICKSTART.zh-CN.md) · [日本語](QUICKSTART.ja.md)
 
 Windows Codex 的单行底栏附加工具，自有代码按 **GPL-3.0-only** 开源
-将最左侧图标导航移至底部，头像在最左边；同一行显示点数、5 小时额度、每周额度、刷新时间和可用重置
-项目目录和 GitHub 仓库名为 TibosGoodIdea，当前版本 **0.8.0-rc.29**
+底栏显示功能按钮、点数、5 小时额度、每周额度、刷新时间和可用重置。新版 Codex 保留原侧边栏，功能和额度显示在右下角。带独立图标导航条的旧布局仍会把导航移到底部，头像在最左边。
+项目目录和 GitHub 仓库名为 TibosGoodIdea，当前版本 **0.8.0-rc.30**
 
 **English:** A Windows Codex desktop skin and quota bottom bar showing remaining usage, five-hour and weekly limits, reset times, reset countdowns and available resets, with scheduled draft sending and music reminders
 

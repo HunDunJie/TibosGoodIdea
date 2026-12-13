@@ -12,6 +12,9 @@
         const current = hook.memoizedState?.current;
         if (storeLike(current,scope)) return current;
         if (storeLike(hook.memoizedState,scope)) return hook.memoizedState;
+        // React useMemo stores [value, dependencies]. Only accept the exact native scope.
+        const memo = hook.memoizedState;
+        if (Array.isArray(memo) && memo.length === 2 && storeLike(memo[0],scope)) return memo[0];
       }
       if (storeLike(fiber.memoizedProps?.value,scope)) return fiber.memoizedProps.value;
     }
@@ -62,7 +65,9 @@
   }
   function rootStore() {
     const avatar = doc.querySelector('nav[data-app-navigation-rail] button:is([aria-label*="个人资料"],[aria-label*="profile" i],[aria-label="账户"],[aria-label*="account" i],[aria-label*="プロフィール"],[aria-label*="アカウント"])');
-    return api ? findStore(avatar,api.scope) ?? findStore(doc.querySelector('nav[data-app-navigation-rail]'),api.scope) : null;
+    if (!api) return null;
+    return findStore(avatar,api.scope) ?? findStore(doc.querySelector('nav[data-app-navigation-rail]'),api.scope)
+      ?? findStore(doc.querySelector('[data-app-shell-frame][data-app-shell-feature-navigation]'),api.scope);
   }
   function identity(store = rootStore()) {
     const usage = win.__cqbQuotaCache.read(store?.queryClient);

@@ -5,7 +5,7 @@
   else api.install(window);
 })(function () {
   'use strict';
-  const VERSION = '0.8.0-rc.29';
+  const VERSION = '0.8.0-rc.30';
   const localeAPI = typeof module === 'object' && module.exports ? require('./i18n.js') : null;
   const TIME_MODES_KEY = 'codex-bottom-bar.time-modes.v1';
   const NUMBER = value => typeof value === 'number' && Number.isFinite(value);
@@ -89,6 +89,14 @@
   function remaining(value) {
     if (value == null) return '--';
     return `${Number(value.toFixed(1))}%`;
+  }
+  // Also used as a standalone probe by the controller. Do not depend on closures.
+  function findShell(doc) {
+    const rail = doc.querySelector('[data-app-shell-frame] nav[data-app-navigation-rail]');
+    if (rail) return {frame:rail.closest('[data-app-shell-frame]'),rail};
+    // With feature navigation off the workspace persists even when the sidebar closes.
+    const workspace = doc.querySelector('[data-app-shell-frame][data-app-shell-feature-navigation] [data-app-shell-workspace-row] [data-app-shell-workspace]');
+    return workspace ? {frame:workspace.closest('[data-app-shell-frame][data-app-shell-feature-navigation]'),rail:null} : null;
   }
   function install(win) {
     const doc = win.document;
@@ -196,6 +204,7 @@
     function releaseRailClipping() {
       for (const [element, names] of railAncestors) for (const name of names) restoreStyle(element, name);
       railAncestors = [];
+      if (!rail) return;
       // Native sidebar containment creates a local fixed-position viewport and clips the rail.
       // Keep React's original DOM and handlers, but let this rail reach the reserved bottom row.
       for (let element = rail.parentElement; element && element !== frame; element = element.parentElement) {
@@ -267,7 +276,8 @@
       return node;
     }
     function profileTrigger() {
-      return rail?.querySelector('button:is([aria-label*="个人资料"],[aria-label*="profile" i],[aria-label="账户"],[aria-label*="account" i],[aria-label*="プロフィール"],[aria-label*="アカウント"])');
+      const nav = rail ?? frame?.querySelector('[data-sidebar-navigation-root]');
+      return nav?.querySelector('button:is([aria-label*="个人资料"],[aria-label*="profile" i],[aria-label="账户"],[aria-label*="account" i],[aria-label*="プロフィール"],[aria-label*="アカウント"])');
     }
     function nativeProfileMenu(trigger) {
       const menuId = trigger.getAttribute('aria-controls');
@@ -324,13 +334,14 @@
       })().catch(() => null);
       const api = await nativeInterface;
       if (!api || !active) return false;
-      const trigger = profileTrigger() ?? rail;
+      const trigger = profileTrigger() ?? rail ?? frame;
       const key = trigger && Object.keys(trigger).find(name => name.startsWith('__reactFiber$'));
       let fiber = key ? trigger[key] : null, store = null;
       for (let depth = 0; fiber && depth < 70 && !store; depth++, fiber = fiber.return) {
         let hook = fiber.memoizedState;
         for (let count = 0; hook && !store && count < 180; count++, hook = hook.next) {
-          for (const value of [hook.memoizedState?.current, hook.memoizedState]) {
+          const state = hook.memoizedState;
+          for (const value of [state?.current, state, Array.isArray(state) && state.length === 2 ? state[0] : null]) {
             if (value?.scope === api.scope && typeof value.get === 'function' && typeof value.set === 'function' && typeof value.watch === 'function') { store = value; break; }
           }
         }
@@ -405,56 +416,58 @@
         openingUsage = false; button.disabled = false; button.removeAttribute('aria-busy');
       }
     }
+    function attached() {
+      return !!(frame?.isConnected && metrics?.isConnected && backdrop?.isConnected && (!rail || rail.isConnected));
+    }
     function layout() {
       queued = false;
-      if (!active || !rail?.isConnected || !frame?.isConnected || !metrics?.isConnected) return;
-      const buttons = [...rail.querySelectorAll('button,a,[role="button"]')].filter(node => node.getClientRects().length && node.getBoundingClientRect().width > 0);
+      if (!active || !attached()) return;
+      const buttons = rail ? [...rail.querySelectorAll('button,a,[role="button"]')].filter(node => node.getClientRects().length && node.getBoundingClientRect().width > 0) : [];
       const rect = frame.getBoundingClientRect();
       const zoom = rect.width / (frame.offsetWidth || rect.width) || 1;
-      const right = Math.max(rail.getBoundingClientRect().left, ...buttons.map(node => node.getBoundingClientRect().right));
+      const right = rail ? Math.max(rail.getBoundingClientRect().left, ...buttons.map(node => node.getBoundingClientRect().right)) : rect.left;
       if (doc.documentElement.getAttribute('data-cqb') !== 'single') doc.documentElement.setAttribute('data-cqb', 'single');
       metrics.style.left = `${Math.ceil((right - rect.left) / zoom + 8)}px`;
       metrics.dataset.overflow = metrics.scrollWidth > metrics.clientWidth + 1 ? 'true' : 'false';
       setStyle(frame, '--cqb-height', '40px');
       setStyle(frame, 'padding-bottom', '40px');
-      setStyle(frame, '--app-shell-navigation-rail-width', '0px');
+      if (rail) setStyle(frame, '--app-shell-navigation-rail-width', '0px');
     }
     function scheduleLayout() {
       if (!queued && active) { queued = true; win.requestAnimationFrame(layout); }
     }
     function attach() {
       if (!active) return;
-      const nextRail = doc.querySelector('nav[data-app-navigation-rail]');
-      const nextFrame = nextRail?.closest('[data-app-shell-frame]');
-      if (!nextRail || !nextFrame) {
-        if (rail?.isConnected === false) { backdrop?.remove(); metrics?.remove(); rail = null; frame = null; }
-        return;
-      }
-      if (rail === nextRail && metrics?.isConnected && backdrop?.isConnected) return;
-      if (frame && frame !== nextFrame) for (const name of ['--cqb-height', 'padding-bottom', '--app-shell-navigation-rail-width']) restoreStyle(frame, name);
+      const {rail:nextRail = null,frame:nextFrame = null} = findShell(doc) ?? {};
+      if (frame === nextFrame && rail === nextRail && (!frame || attached())) return;
+      if (frame) for (const name of ['--cqb-height', 'padding-bottom', '--app-shell-navigation-rail-width']) restoreStyle(frame, name);
+      if (rail) restoreStyle(rail, '--cqb-native-width');
       backdrop?.remove(); metrics?.remove(); resizeObserver?.disconnect();
       rail = nextRail; frame = nextFrame;
       releaseRailClipping();
+      if (!frame) return;
       // Keep the original measured width: Codex itself observes this rail's clientWidth.
-      setStyle(rail, '--cqb-native-width', `${Math.max(40, rail.offsetWidth || 56)}px`);
+      if (rail) setStyle(rail, '--cqb-native-width', `${Math.max(40, rail.offsetWidth || 56)}px`);
       backdrop = doc.createElement('div'); backdrop.id = 'codex-bottom-bar-backdrop'; backdrop.setAttribute('aria-hidden', 'true');
       metrics = createMetrics(); frame.append(backdrop, metrics);
       doc.documentElement.setAttribute('data-cqb', 'single');
       resizeObserver = new win.ResizeObserver(scheduleLayout);
-      resizeObserver.observe(rail); resizeObserver.observe(metrics); resizeObserver.observe(frame);
+      if (rail) resizeObserver.observe(rail);
+      resizeObserver.observe(metrics); resizeObserver.observe(frame);
       render(null); scan(); scheduleLayout();
     }
     function rootFiber() {
       const known = win.__codexRoot?._internalRoot?.current;
       if (known) return known;
-      const key = rail && Object.keys(rail).find(key => key.startsWith('__reactFiber$'));
-      let fiber = key ? rail[key] : null;
+      const anchor = rail ?? frame;
+      const key = anchor && Object.keys(anchor).find(key => key.startsWith('__reactFiber$'));
+      let fiber = key ? anchor[key] : null;
       let depth = 0;
       while (fiber?.return && depth++ < 200) fiber = fiber.return;
       return fiber?.stateNode?.current ?? fiber;
     }
     function scan() {
-      if (!active || reading || !rail) return;
+      if (!active || reading || !frame) return;
       function cachedUsage(client) {
         const usage = win.__cqbQuotaCache.read(client);
         return usage === undefined ? undefined : normalize(usage.raw);
@@ -538,7 +551,7 @@
     win.__codexBottomBar = {
       version: VERSION,
       setTooltip,
-      status() { return {version: VERSION, attached: !!rail?.isConnected, layout: doc.documentElement.getAttribute('data-cqb'), dataAvailable: lastSnapshot !== null, fiveHourLimit:lastSnapshot?.fiveHourLimit ?? 'unknown', lastUsagePath,quotaRefresh:win.__cqbQuotaCache.status(usageClient),timeModes:{...timeModes},language:locale,timeZone}; },
+      status() { return {version: VERSION, attached: attached(), layout: doc.documentElement.getAttribute('data-cqb'), dataAvailable: lastSnapshot !== null, fiveHourLimit:lastSnapshot?.fiveHourLimit ?? 'unknown', lastUsagePath,quotaRefresh:win.__cqbQuotaCache.status(usageClient),timeModes:{...timeModes},language:locale,timeZone}; },
       refresh: scan,
       quotaSample() {
         const usage = win.__cqbQuotaCache.read(usageClient);
@@ -577,7 +590,7 @@
         delete win.__codexBottomBar;
       },
     };
-    mutationObserver = new win.MutationObserver(() => { if (!rail?.isConnected || !metrics?.isConnected || !backdrop?.isConnected) attach(); });
+    mutationObserver = new win.MutationObserver(() => { if (!attached()) attach(); });
     mutationObserver.observe(doc.documentElement, {childList: true, subtree: true});
     doc.addEventListener('keydown', keyHandler, true); win.addEventListener('resize', scheduleLayout);
     doc.addEventListener('visibilitychange',quotaForeground); win.addEventListener('focus',quotaForeground); win.addEventListener('storage',storageChanged);
@@ -589,5 +602,5 @@
     const refreshQuota=()=>void win.__codexBottomBar?.refreshQuota?.({force:false}).catch(()=>{});
     quotaTimer=win.setInterval(refreshQuota,30000);initialQuotaTimer=win.setTimeout(refreshQuota,0);
   }
-  return {VERSION, normalize, resetDate, countdown, creditBalance, creditText, TIME_MODES_KEY, timestamp, install};
+  return {VERSION, normalize, resetDate, countdown, creditBalance, creditText, TIME_MODES_KEY, timestamp, findShell, install};
 });

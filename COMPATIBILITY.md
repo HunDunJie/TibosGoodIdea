@@ -1,8 +1,11 @@
 # Compatibility / 兼容性
 
-Version 0.8.0-rc.29 · Windows 11 x64 · Microsoft Store Codex
+Version 0.8.0-rc.30 · Windows 11 x64 · Microsoft Store Codex
 
 ## Current evidence / 当前证据
+
+- rc.30 on Codex 26.1209.2770.0 fixed the case where rc.29 detected the modules but skipped the window because feature navigation was off. A live controller attached to the running app. A cropped visual check confirmed the four controls and both quotas in a single 40 px row below the workspace, with the 260 px sidebar unchanged in width. The account matched the quota cache, the native composer was recognized and the task monitor reported ongoing work. No draft submission, reset, audio playback or shutdown was triggered.
+- rc.30 已在实际窗口确认新版无独立图标导航条的布局。侧边栏保持原位，右下角能看到功能按钮、点数、两项额度、倒计时和可用重置。未执行真实发送或重置。
 
 - [Codex 26.1209.2770.0](docs/compatibility-26.1209.2770.0.json) now ships its renderer in webview.asar alongside app.asar. A network-isolated browser loaded the installed Rspack modules and verified 11 feature exports, six usage/reset exports, the local conversation route and shared store identity. Fixtures exercise the nested composer input, acceptance callbacks, blocked states, navigation and draft preservation. These checks did not attach to the signed-in session or submit messages
 - Codex 26.1209.2770.0 的界面资源已拆分。隔离浏览器加载了本机安装包中的真实模块，核对了额度、重置、草稿、导航、任务监测和完成提醒的接口。发送回调和拦截行为由模拟测试覆盖。未连接登录中的会话

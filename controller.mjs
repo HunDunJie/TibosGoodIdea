@@ -1,4 +1,5 @@
 import {readConfig} from './locale-config.mjs';
+import bottomBar from './bottom-bar.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
@@ -89,7 +90,8 @@ async function targets({allowClosed=false}={}) {
   return (await response.json()).filter(item => item.type === 'page' && item.webSocketDebuggerUrl);
 }
 const disposeExpression = 'window.__cqbFeatures?.dispose?.(); window.__codexBottomBar?.dispose?.(); window.__cqbI18n?.dispose?.(); true';
-const probeExpression = '({rail:!!document.querySelector("nav[data-app-navigation-rail]"),frame:!!document.querySelector("[data-app-shell-frame]")})';
+// Use the UI's own detector so a supported layout cannot be skipped before injection.
+const probeExpression = `!!(${bottomBar.findShell.toString()})(document)`;
 await fs.mkdir(runtimeDir, {recursive:true});
 
 // Both normal startup and one-off recovery require exclusive controller ownership.
@@ -109,7 +111,7 @@ if (args.includes('--restore-once')) {
     const cdp = new CDP(target.webSocketDebuggerUrl);
     try {
       const probe = await cdp.evaluate(probeExpression);
-      if (probe.rail && probe.frame) {
+      if (probe) {
         const id = prior?.scripts?.[target.id];
         if (id) await cdp.call('Page.removeScriptToEvaluateOnNewDocument', {identifier:id}).catch(() => {});
         await cdp.evaluate(disposeExpression); restored++;
@@ -203,7 +205,7 @@ try {
         const cdp = new CDP(page.webSocketDebuggerUrl);
         try {
           const probe = await cdp.evaluate(probeExpression);
-          if (!probe.rail || !probe.frame) { cdp.close(); continue; }
+          if (!probe) { cdp.close(); continue; }
           await cdp.call('Page.enable');
           const tree = await cdp.call('Page.getFrameTree');
           installBridge(cdp,tree.frameTree.frame.id);
@@ -219,7 +221,7 @@ try {
         let info = await entry.cdp.evaluate('window.__codexBottomBar?.status?.() ?? null').catch(() => null);
         if (!info?.attached) {
           const probe = await entry.cdp.evaluate(probeExpression).catch(() => null);
-          if (probe?.rail && probe?.frame) {
+          if (probe) {
             if (info) await entry.cdp.evaluate(disposeExpression).catch(() => {});
             await entry.cdp.evaluate(injection).catch(() => {});
             info = await entry.cdp.evaluate('window.__codexBottomBar?.status?.() ?? null').catch(() => null);

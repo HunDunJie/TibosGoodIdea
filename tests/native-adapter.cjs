@@ -14,7 +14,7 @@ export function HQn(value){return value.clientThreadId}
 export async function fetchQuota(store,{signal}){signal.throwIfAborted();window.fixture.fetches=(window.fixture.fetches??0)+1;if(window.fixture.fetchError)throw Error('fixture offline');return structuredClone(window.fixture.serverQuota??{...window.fixture.quota,account_id:window.fixture.account,user_id:'user-'+window.fixture.account})}
 export function openUsage(store,modal,options){window.fixture.usageOpens++;window.fixture.usageOptions=options;window.fixture.usageStoreMatches=store.scope===window.fixture.scopes.root}
 export function usageModal(){} export function recordReset(store,record){window.fixture.resetRecords??=[];window.fixture.resetRecords.push(record)} export function decodeConversation(value){return value}
-export const turn='turn';
+export const turn='turn',localTemplate='/local/:conversationId',otherTemplate='/other/:conversationId';
 export const hs='hosts',hc='clients';export function monitorInit(){}
 `;
 (async () => {
@@ -54,6 +54,19 @@ export const hs='hosts',hc='clients';export function monitorInit(){}
         const submitProps=composer.__reactFiber$fixture.child.memoizedProps;
         if(contract!=='response-state')delete submitProps.isResponseInProgress;
         if(contract==='status-view')Object.assign(submitProps,{inputStatus:{},viewProps:{},historyBlocksSubmit:false,sendBlockReasons:[]});
+        if(contract==='composer-input'){
+          const nativeSubmit=submitProps.handleSubmit;
+          const action=async options=>{
+            if(options.followUpGesture!=='primary'||options.focusComposerAfterSubmit!==false)throw Error('Wrong native options');
+            await nativeSubmit({...options,onAccepted:options.onSubmitted});
+          };
+          const input=f.input={area:{historyBlocksSubmit:false,composerLink:null,submitComposer:action,isInteractionBlocked:false},
+            view:{inputInert:false,editor:{}},status:{get conversationId(){return composerStore.value.conversationId},hasMessageContent:true,isResponseInProgress:false},
+            submit:{blocked:false,hasExecutionBlock:false,isSendLocked:false,audioBlocked:false}};
+          composer.__reactFiber$fixture.child={memoizedProps:{input},child:{memoizedProps:{
+            inputStatus:{},viewProps:{},historyBlocksSubmit:false,sendBlockReasons:[],submitDisabled:false,handleSubmit:()=>{f.wrongWrapper=true}
+          }}};
+        }
         if(contract==='ambiguous')composer.__reactFiber$fixture.child.sibling={memoizedProps:{...submitProps,isResponseInProgress:false,handleSubmit:async()=>{throw Error('Ambiguous fixture must not submit')}}};
         f.navigate = async id => { f.visits.push(id); composerStore.value = {kind:'local',conversationId:id}; if (mode === 'normal' && id === 'one') f.storage['composer-prompt-drafts-v2']['local:two'].prompt = 'edited during the round'; };
         f.navigation = {navigate:async route => { f.visits.push(route); },navigateToLocalConversation:async id=>f.navigate(id)};
@@ -65,6 +78,7 @@ export const hs='hosts',hc='clients';export function monitorInit(){}
           p.references=Object.fromEntries(['uct','ZCn','MQn','Ntr','ZAn','b0n','VJn','hs','hc'].map(key=>[key,{id:'fixture',export:key}]));
           p.quotaFetch='nativeQuota';p.references.nativeQuota={id:'fixture',export:'fetchQuota'};
           p.initEvents='__cqbReady';p.initSend=[];p.monitor.init=[];p.navigationMode='native-method';
+          if(contract==='composer-input')p.composerContracts=[contract];
           const entry=document.createElement('script');entry.type='module';entry.src='/assets/runtime-fixture.js';document.head.append(entry);
         }
         const initial=key=>({module:'initial.js',export:key});
@@ -103,6 +117,36 @@ export const hs='hosts',hc='clients';export function monitorInit(){}
     assert.equal((await page.evaluate(()=>window.__cqbNativeFeatures.validateSend())).available,true,'Modern status/view props validate without the removed response prop');
     assert.equal((await page.evaluate(()=>window.__cqbNativeFeatures.diagnostics())).liveComposer.contract,'status-view');
     assert.deepEqual(await page.evaluate(()=>window.__cqbNativeFeatures.sendRound()),{sent:2,failed:1,skipped:0},'Modern submission and hidden retained composers use the verified native handler');
+    await setup('rspack','账户','memory','scoped','composer-input');
+    assert.equal((await page.evaluate(()=>window.__cqbNativeFeatures.diagnostics())).liveComposer.contract,'composer-input');
+    assert.equal(await page.evaluate(()=>{
+      const f=fixture.input;
+      for(const [obj,key] of [[f.submit,'isSendLocked'],[f.submit,'hasExecutionBlock'],[f.area,'historyBlocksSubmit'],[f.view,'inputInert']]){
+        obj[key]=true;if(!window.__cqbNativeFeatures.diagnostics().liveComposer.blocked)return false;obj[key]=false;
+      }
+      const submit=f.area.submitComposer;
+      f.area.composerLink={submit:options=>{fixture.linked=true;return submit(options)}};
+      return !window.__cqbNativeFeatures.diagnostics().liveComposer.blocked;
+    }),true);
+    assert.deepEqual(await page.evaluate(()=>window.__cqbNativeFeatures.sendRound()),{sent:2,failed:1,skipped:0});
+    assert.deepEqual(await page.evaluate(()=>[fixture.linked,!!fixture.wrongWrapper,fixture.visits.at(-1)]),[true,false,'/local/start?tab=activity#draft']);
+    await setup('rspack','账户','memory','scoped','composer-input');
+    await page.evaluate(()=>{
+      const child=document.querySelector('[data-codex-composer-root]').__reactFiber$fixture.child;
+      child.sibling={memoizedProps:{input:fixture.input}};
+    });
+    assert.equal((await page.evaluate(()=>window.__cqbNativeFeatures.validateSend())).available,false);
+    assert.equal((await page.evaluate(()=>window.__cqbNativeFeatures.sendRound())).sent,0);
+    await setup('rspack','账户','memory','scoped');
+    await page.evaluate(()=>{
+      Object.assign(window.__codexBottomBarBindings,{conversationTemplate:{id:'fixture',export:'localTemplate'},conversationRoutes:['local']});
+      fixture.lastEvent='active-turn';fixture.navigation.pathname='/local/memory-id';
+    });
+    await page.addScriptTag({path:path.join(root,'bottom-bar.js')});
+    await page.locator('[data-cqb-slot="resets"]').click();
+    await page.waitForFunction(()=>fixture.usageOpens===1);
+    await page.evaluate(()=>fixture.usageOptions.onResetComplete());
+    assert.deepEqual(await page.evaluate(()=>fixture.resetRecords),[{accountId:'A',conversationId:'memory-id',turnId:'active-turn'}]);
     for(const contract of ['unknown','ambiguous']){
       await setup('rspack','账户','memory','scoped',contract);
       assert.equal((await page.evaluate(()=>window.__cqbNativeFeatures.connect(()=>{}))).send,false,'Unknown or ambiguous live structures disable scheduled sending');

@@ -22,6 +22,15 @@ export function discoverComposerContracts(source){
   const variants=new Set();let ast;
   try{ast=parse(source,{ecmaVersion:'latest',sourceType:'module'});}catch{return [];}
   visit(ast,n=>{
+    // The newer view's handleSubmit is only a click wrapper. Its parent
+    // carries the native options-based submitter alongside the block flags.
+    if(objectKeys(n,['area','status','submit','view'])){
+      const field=key=>n.properties.find(p=>property(p)===key)?.value;
+      if(objectKeys(field('area'),['composerLink','submitComposer','historyBlocksSubmit','isInteractionBlocked'])&&
+        objectKeys(field('status'),['conversationId','hasMessageContent','isResponseInProgress'])&&
+        objectKeys(field('submit'),['blocked','audioBlocked','hasExecutionBlock','isSendLocked'])&&
+        objectKeys(field('view'),['editor','inputInert']))variants.add('composer-input');
+    }
     if(!objectKeys(n,['handleSubmit','submitDisabled']))return;
     if(objectKeys(n,['inputStatus','viewProps','historyBlocksSubmit','sendBlockReasons']))variants.add('status-view');
     else if(objectKeys(n,['isResponseInProgress']))variants.add('response-state');
@@ -95,7 +104,14 @@ export function discoverRspackBindings(initialSource,{entry,chunk,composerSource
   const navigationKey=key(navigation)??add(one([...new Map(mountedNavigation.map(ref=>[JSON.stringify(ref),ref])).values()]));
   const host=one(calls.filter(d=>{
     const arrow=d.node.arguments[1],body=arrow?.body,last=body?.type==='BlockStatement'?body.body.at(-1)?.argument:body;
-    return JSON.stringify(reference(d.m,d.node.arguments[0]))===rootKeys[0]&&last?.type==='LogicalExpression'&&literal(last.right)==='local'&&method(d.node,'has')&&method(d.node,'values')&&method(d.node,'next');
+    if(JSON.stringify(reference(d.m,d.node.arguments[0]))!==rootKeys[0])return false;
+    const hostSet=n=>method(n,'has')&&method(n,'values')&&method(n,'next');
+    if(last?.type==='LogicalExpression'&&literal(last.right)==='local'&&hostSet(d.node))return true;
+    const compute=last?.type==='CallExpression'&&property(last.callee)==='derived$'&&last.arguments[1]?.body;
+    const lookup=compute?.left, getter=arrow?.params?.[2]?.properties?.find(p=>property(p)==='get')?.value;
+    if(compute?.operator!=='??'||literal(compute.right)!=='local'||lookup?.type!=='CallExpression'||!getter||
+      lookup.arguments[0]?.name!==getter.name||lookup.arguments[1]?.name!==arrow.params[1]?.name)return false;
+    return d.m.functions.some(f=>f.id.name===lookup.callee.name&&hostSet(f)&&text(f,'local'));
   }));
   const storage=[];
   if(binding&&binding===legacyBinding)visit(binding.node.arguments[1],n=>{
@@ -103,7 +119,18 @@ export function discoverRspackBindings(initialSource,{entry,chunk,composerSource
       const ref=reference(binding.m,n.callee);if(ref)storage.push(add(ref));
     }
   });
+  const draftStorageModules=new Set();
   if(threadBinding)for(const m of modules.values())if(m.source.includes('composer-prompt-drafts-v2')&&m.source.includes('composer-prompt-drafts-v1')) {
+    draftStorageModules.add(m);
+    const prompt=m.defs.find(d=>literal(d.init)==='composer-prompt-drafts-v2');
+    if(prompt)for(const {init} of m.defs){
+      if(init.type!=='CallExpression'||init.arguments[0]?.name!==prompt.id.name||
+        !objectKeys(init.arguments[1],['legacyStorageKey'])||!text(init.arguments[1],'composer-prompt-drafts-v1'))continue;
+      const target=modules.get(reference(m,init.callee)?.id);
+      if(target)draftStorageModules.add(target);
+    }
+  }
+  for(const m of draftStorageModules){
     const retained=m.defs.find(d=>literal(d.init)==='composer-retained-documents-v1');
     if(retained)visit(m.body,n=>{
       if(n.type==='CallExpression'&&n.arguments[0]?.name===retained.id.name&&n.arguments[1]?.type==='ObjectExpression'&&!n.arguments[1].properties.length){const ref=reference(m,n.callee);if(ref)storage.push(add(ref));}

@@ -1,8 +1,11 @@
 # Compatibility / 兼容性
 
-Version 0.8.0-rc.28 · Windows 11 x64 · Microsoft Store Codex
+Version 0.8.0-rc.29 · Windows 11 x64 · Microsoft Store Codex
 
 ## Current evidence / 当前证据
+
+- [Codex 26.1209.2770.0](docs/compatibility-26.1209.2770.0.json) now ships its renderer in webview.asar alongside app.asar. A network-isolated browser loaded the installed Rspack modules and verified 11 feature exports, six usage/reset exports, the local conversation route and shared store identity. Fixtures exercise the nested composer input, acceptance callbacks, blocked states, navigation and draft preservation. These checks did not attach to the signed-in session or submit messages
+- Codex 26.1209.2770.0 的界面资源已拆分。隔离浏览器加载了本机安装包中的真实模块，核对了额度、重置、草稿、导航、任务监测和完成提醒的接口。发送回调和拦截行为由模拟测试覆盖。未连接登录中的会话
 
 - Codex 26.1117.4957.0: an isolated read-only adapter verified split thread identity and persisted draft bindings, native navigation, the status/view submit component, completion subscription, usage refresh, all six reset exports and task monitoring. Task readback correctly detected active local work. No real submission, reset, audible playback or shutdown was requested
 - Reset scheduling considers both 5h and weekly windows and uses a three-minute grace period. Sending additionally requires fresh usable quota data; detached reminders retain the saved two-window recovery plan

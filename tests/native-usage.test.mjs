@@ -78,6 +78,22 @@ test('numbered renderer archives resolve all native usage references and depende
   const {profileId,...refs}=expected;
   assert.deepEqual(await readNativeBindings(file),{schema:2,rspack:{entry:'123.hash.js',chunks:[12,34]},...refs});
 }));
+test('compiled profile uses guarded route params and a direct lazy require owned by the same loader',async()=>{
+ const hook=`export const __webpack_modules__={conversation(e,t,r){r.d(t,{hook:()=>read});var ids=r('ids'),router=r('router');function read(){
+ let local=(0,router.route)(ids.localTemplate);if(local?.params.conversationId){let result;return cache[0]!==local.params.conversationId?(result=(0,ids.decode)(local.params.conversationId),cache[1]=result):result=cache[1],result}return null}}};`;
+ const lazy=loader.replace("r.bind(r,'profile')","()=>r('profile')");
+ const files={...modern,'webview/assets/async/12.hash.js':hookedProfile+'// onRateLimitResetClick','webview/assets/async/34.hash.js':hook,'webview/assets/async/56.hash.js':lazy};
+ await fixture(files,async file=>{
+   const host=path.join(path.dirname(file),'app.asar'),header=Buffer.from('{"files":{}}'),prefix=Buffer.alloc(16);
+   prefix.writeUInt32LE(header.length+8,4);prefix.writeUInt32LE(header.length,12);
+   await fs.writeFile(host,Buffer.concat([prefix,header]));await fs.copyFile(file,path.join(path.dirname(file),'webview.asar'));
+   const b=await readNativeBindings(host);
+   assert.deepEqual(b.rspack.chunks,[12,34]);assert.deepEqual(b.conversationRoutes,['local']);
+   assert.deepEqual(b.decodeConversation,expected.decodeConversation);assert.deepEqual(b.conversationTemplate,{id:'ids',export:'localTemplate'});
+ });
+ assert.deepEqual(discoverUsageChunks(lazy.replace("()=>r('profile')","()=>other('profile')"),'profile'),[]);
+ for(const invalid of [hook.replace('decode)(local.params','decode)(other.params'),hook.replace('ids.decode','router.decode'),hook.replace('local?.params.conversationId','local?.params.taskId')])assert.throws(()=>discoverUsageConversation(invalid,hookReference),/Unverified/);
+});
 test('numbered renderer resolves equivalent split hook copies and preserves native route scope',()=>fixture({
   ...modern,'webview/assets/async/12.hash.js':hookedProfile+'// onRateLimitResetClick',
   'webview/assets/async/34.hash.js':conversationHook,

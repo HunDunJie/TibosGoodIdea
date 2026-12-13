@@ -5,7 +5,7 @@
   else api.install(window);
 })(function () {
   'use strict';
-  const VERSION = '0.8.0-rc.28';
+  const VERSION = '0.8.0-rc.29';
   const localeAPI = typeof module === 'object' && module.exports ? require('./i18n.js') : null;
   const TIME_MODES_KEY = 'codex-bottom-bar.time-modes.v1';
   const NUMBER = value => typeof value === 'number' && Number.isFinite(value);
@@ -314,6 +314,7 @@
           await import(new win.URL(bindings.profileModule, base).href);
           load = async binding => (await import(new win.URL(binding.module, base).href))[binding.export];
         }
+        if (bindings.conversationTemplate && await load(bindings.conversationTemplate) !== '/local/:conversationId') return null;
         const [scope, openModal, usageModal, turn, recordReset, decodeConversation] = await Promise.all([
           load(bindings.scope), load(bindings.openModal), load(bindings.usageModal),
           load(bindings.turn), load(bindings.recordReset), load(bindings.decodeConversation),
@@ -323,7 +324,7 @@
       })().catch(() => null);
       const api = await nativeInterface;
       if (!api || !active) return false;
-      const trigger = profileTrigger();
+      const trigger = profileTrigger() ?? rail;
       const key = trigger && Object.keys(trigger).find(name => name.startsWith('__reactFiber$'));
       let fiber = key ? trigger[key] : null, store = null;
       for (let depth = 0; fiber && depth < 70 && !store; depth++, fiber = fiber.return) {
@@ -339,7 +340,8 @@
       if (!store) return false;
       const raw = win.__cqbQuotaCache.read(store.queryClient)?.raw;
       const accountId = raw?.account_id ?? null;
-      const match = win.location.pathname.match(/\/(local|remote|hotkey-window\/thread)\/([^/]+)\/?$/);
+      const pathname = win.__cqbNativeFeatures?.currentPath?.(store) ?? win.location.pathname;
+      const match = typeof pathname==='string' && pathname.match(/^\/(local|remote|hotkey-window\/thread)\/([^/]+)\/?$/);
       const routes = bindings.conversationRoutes ?? ['local','remote','hotkey-window/thread'];
       const conversationId = match && routes.includes(match[1]) ? api.decodeConversation(decodeURIComponent(match[2])) : null;
       api.openModal(store, api.usageModal, {

@@ -94,6 +94,8 @@ export function discoverUsageConversation(source,reference){
     declarations.set(node.id.name,node.init);
     const call=node.init,route=call?.type==='CallExpression'&&call.arguments.length===1&&call.arguments[0]?.value;
     if(allowed.has(route)&&ref(call.callee))routes.set(node.id.name,{route,param:allowed.get(route),reader:ref(call.callee)});
+    if(call?.type==='CallExpression'&&call.arguments.length===1&&ref(call.callee)&&ref(call.arguments[0]))
+      routes.set(node.id.name,{template:ref(call.arguments[0]),param:'conversationId'});
   });
   function routeParams(node){
     node=unwrap(node);
@@ -108,9 +110,23 @@ export function discoverUsageConversation(source,reference){
     const call=unwrap(node.consequent),name=node.test.name;
     if(call?.type!=='CallExpression'||call.arguments.length!==1||call.arguments[0]?.name!==name)return;
     const decoder=ref(call.callee),params=routeParams(declarations.get(name));
-    if(!decoder||!params?.length||new Set(params.map(p=>JSON.stringify(p.reader))).size!==1)return;
+    if(!decoder||!params?.length||params.some(p=>!p.route)||new Set(params.map(p=>JSON.stringify(p.reader))).size!==1)return;
     candidates.push({decodeConversation:decoder,conversationRoutes:[...new Set(params.map(p=>p.route.split('/:')[0].slice(1)))].sort()});
   });
+  // React-compiled hooks now guard one imported route and memoize the
+  // decoder result. The runtime must verify the actual route template too.
+  visit(fn.body,node=>{
+    if(node.type!=='IfStatement')return;
+    const guard=unwrap(node.test),route=routeParams(guard)?.[0];
+    if(!route?.template||!hasReturn(node.consequent))return;
+    visit(node.consequent,n=>{
+      if(n.type!=='CallExpression'||n.arguments.length!==1)return;
+      const decoder=ref(n.callee);
+      if(decoder?.id===route.template.id&&decoder.export!==route.template.export&&routeParams(n.arguments[0])?.[0]===route)
+        candidates.push({decodeConversation:decoder,conversationTemplate:route.template,conversationRoutes:['local']});
+    });
+  });
+  function hasReturn(node){return node.type==='ReturnStatement'||node.type==='BlockStatement'&&node.body.some(n=>n.type==='ReturnStatement');}
   const result=one(candidates);if(!result)throw Error('Unverified native conversation decoder');return result;
 }
 
@@ -118,8 +134,11 @@ export function discoverUsageChunks(source,profileId){
   const groups=[];
   visit(tree(source),node=>{
     if(node.type!=='CallExpression'||property(node.callee)!=='then')return;
-    const bind=node.arguments[0],owner=bind?.callee?.object?.name;
-    if(property(bind?.callee)!=='bind'||bind.arguments?.[0]?.name!==owner||bind.arguments?.[1]?.value!==profileId)return;
+    const bind=node.arguments[0],direct=bind?.type==='ArrowFunctionExpression'&&!bind.params.length&&bind.body.type==='CallExpression';
+    const owner=direct?bind.body.callee.name:bind?.callee?.object?.name;
+    if(!owner||node.arguments.length!==1)return;
+    if(direct ? bind.body.arguments.length!==1||bind.body.arguments[0].value!==profileId
+      : property(bind?.callee)!=='bind'||bind.arguments?.[0]?.name!==owner||bind.arguments?.[1]?.value!==profileId)return;
     const load=node.callee.object;
     const calls=property(load?.callee)==='all'&&load.callee.object.name==='Promise'?load.arguments[0]?.elements:[load];
     if(!calls?.length||calls.some(c=>c?.type!=='CallExpression'||property(c.callee)!=='e'||c.callee.object.name!==owner||!Number.isSafeInteger(c.arguments[0]?.value)))return;

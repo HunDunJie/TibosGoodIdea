@@ -23,7 +23,7 @@ tests/controller.cjs tests/lifecycle.cjs tests/launcher-arguments.cjs tests/work
 names += ['tests/fixtures/legacy-launchers.json']
 names += ['tests/quota-cache.test.mjs']
 names += ['tests/update-network.test.mjs']
-names += ['tests/rspack-bindings.test.mjs']
+names += ['tests/rspack-bindings.test.mjs','tests/native-usage.test.mjs','docs/compatibility-26.1209.2770.0.json']
 names += ['tests/dual-quota.test.mjs','tests/quota-refresh.test.mjs','docs/compatibility-26.1117.4957.0.json']
 names += ['tests/program-signing.test.mjs']
 names += ['docs/portable-single-entry-design.md','tests/portable.test.mjs','tests/portable.mjs']

@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
 export async function openRendererArchive(filePath) {
   const file = await fs.open(filePath, 'r');
   async function readBytes(size, offset) {
@@ -18,6 +19,14 @@ export async function openRendererArchive(filePath) {
         if (entry.files) walk(entry, full, depth + 1);
         else if (/^webview\/assets\/(?:async\/)?[\w.-]+\.js$/.test(full)) entries.set(full.slice('webview/assets/'.length), entry);
       }
+    }
+    // Store builds can keep just the Electron host in app.asar. Resolve only
+    // its fixed sibling, never redirect a damaged embedded renderer elsewhere.
+    if (!Object.hasOwn(index.files ?? {},'webview') && path.basename(filePath)==='app.asar') {
+      const renderer=path.join(path.dirname(filePath),'webview.asar');
+      if (!(await fs.lstat(renderer)).isFile()) throw Error('Invalid renderer archive');
+      await file.close();
+      return openRendererArchive(renderer);
     }
     walk(index);
     const html = index.files?.webview?.files?.['index.html'];

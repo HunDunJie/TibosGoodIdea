@@ -82,6 +82,18 @@ test('new archives use HTML entry points for fingerprints and resolve nested app
 test('legacy fingerprints stay byte-identical to published catalogs',()=>fixture({'webview/assets/app-initial-a.js':'initial','webview/assets/app-shared-b.js':'shared'},async asar=>{
  assert.equal(await clientFingerprint(asar),sha256(JSON.stringify([['app-initial-a.js',sha256('initial')],['app-shared-b.js',sha256('shared')]])));
 }));
+test('split renderer beside the Electron archive provides the exact renderer fingerprint and bindings',()=>fixture(modern,async file=>{
+ const host=path.join(path.dirname(file),'app.asar'),renderer=path.join(path.dirname(file),'webview.asar');
+ const header=Buffer.from(JSON.stringify({files:{'package.json':{size:0,offset:'0'}}})),prefix=Buffer.alloc(16);
+ prefix.writeUInt32LE(header.length+8,4);prefix.writeUInt32LE(header.length,12);
+ await fs.writeFile(host,Buffer.concat([prefix,header]));
+ await assert.rejects(clientFingerprint(host),/ENOENT/);
+ await fs.copyFile(file,renderer);
+ assert.equal(await clientFingerprint(host),await clientFingerprint(file));
+ assert.deepEqual((await readFeatureBindings(host)).capabilities,{completion:true,send:true,shutdown:true});
+ await fs.copyFile(file,host);await fs.writeFile(renderer,'corrupt');
+ assert.equal(await clientFingerprint(host),await clientFingerprint(file),'Embedded renderer wins even when a sibling exists');
+}));
 test('entry changes alter fingerprints and missing or unrecognized entry points fail clearly',async()=>{
  let old;await fixture(modern,async asar=>{old=await clientFingerprint(asar)});
  await fixture({...modern,'webview/assets/shared.hash.js':'export const shared=false;'},async asar=>assert.notEqual(await clientFingerprint(asar),old));
@@ -96,6 +108,17 @@ const threadSource=`export const __webpack_modules__={
  thread(e,t,r){var a=r('root');let identityKey='draft-thread-identities-v1',scope=make('ThreadScope'),binding=make(a.u,e=>null),derived=make(scope,({get,scope})=>{let {clientThreadId}=scope.value;return get(binding,clientThreadId)??scope.value.routeConversationId});r.d(t,{binding:()=>binding,scope:()=>scope,derived:()=>derived})}
 };`+' '.repeat(1100);
 const splitSource=source.replace(/binding\(e,t,r\)\{[^\n]+\n/,'').replace("const storageKey='composer-prompt-drafts-v2';","var s=r('storage');const storageKey='composer-prompt-drafts-v2',oldKey='composer-prompt-drafts-v1',retained='composer-retained-documents-v1';function read(){return (0,s.read)(retained,{})}");
+const nestedComposer=`const props={input:{area:{composerLink,submitComposer,historyBlocksSubmit,isInteractionBlocked},view:{editor,inputInert},status:{conversationId,hasMessageContent,isResponseInProgress},submit:{blocked,audioBlocked,hasExecutionBlock,isSendLocked}}};function submitComposer({focusComposerAfterSubmit,onAccepted}){}const button={...props,viewProps,handleSubmit:click};`;
+test('nested native submit, derived host lookup and external retained storage must each be linked',()=>{
+ const s=splitSource.replace(/var s=r\('storage'\);const storageKey=.*?function read\(\)\{.*?\}\)\}/,
+   "var m=r('documents');let k='composer-prompt-drafts-v2',drafts=(0,m.create)(k,{legacyStorageKey:'composer-prompt-drafts-v1'});")
+   .replace('storage(e,t,r){',"documents(e,t,r){var s=r('storage');let retained='composer-retained-documents-v1';function load(){return (0,s.read)(retained,{})}},storage(e,t,r){")
+   .replace(/let atom=make\(a.u,\(e,\{get\}\)=>\{let ids=.*?\}\);/,"function resolve(get,id){let ids=get(all,id);return ids.has('local')?'local':ids.values().next().value}let atom=make(a.u,(scope,id,{get:read})=>scope.derived$(null,()=>resolve(read,id)??'local'));");
+ const inspect=(code,composerSource=nestedComposer)=>discoverRspackBindings(code,{...options,threadSource,composerSource});
+ const b=inspect(s);assert.deepEqual(b.composerContracts,['composer-input']);assert.equal(b.host,'host:host');assert.equal(b.readStorage,'storage:read');assert.equal(b.capabilities.send,true);
+ for(const invalid of [s.replace("m=r('documents')","m=r('unrelated')"),s.replace('resolve(read,id)','resolve(other,id)'),s.replace('resolve(read,id)','resolve(read,other)')])assert.equal(inspect(invalid).capabilities.send,false);
+ assert.equal(inspect(s,nestedComposer.replace('isSendLocked','unrelated')).capabilities.send,false);
+});
 test('split thread identity chunks resolve native bindings and persisted draft reads without the retired storage key',()=>{
  const b=discoverRspackBindings(splitSource,{...options,threadSource});
  assert.deepEqual(b.capabilities,{completion:true,send:true,shutdown:true});assert.equal(b.conversationBinding,'thread:binding');assert.equal(b.readStorage,'storage:read');assert.equal(b.draftIdentityMode,'thread-scope');

@@ -62,7 +62,7 @@
   }
   function rootStore() {
     const avatar = doc.querySelector('nav[data-app-navigation-rail] button:is([aria-label*="个人资料"],[aria-label*="profile" i],[aria-label="账户"],[aria-label*="account" i],[aria-label*="プロフィール"],[aria-label*="アカウント"])');
-    return api ? findStore(avatar,api.scope) : null;
+    return api ? findStore(avatar,api.scope) ?? findStore(doc.querySelector('nav[data-app-navigation-rail]'),api.scope) : null;
   }
   function identity(store = rootStore()) {
     const usage = win.__cqbQuotaCache.read(store?.queryClient);
@@ -107,21 +107,35 @@
     }
     return [...records.values()];
   }
-  function handler(node) {
+  function handler(node,draft) {
     const key = Object.keys(node).find(k => k.startsWith('__reactFiber$'));
     const root = key ? node[key] : null, pending = root ? [root] : [], seen = new Set();
     let count = 0;const found=new Map(),candidates=new Set();
+    const nested=api.p.composerContracts?.includes('composer-input');
     while (pending.length && count++ < 4000) {
       const f = pending.pop(); if (!f || seen.has(f)) continue; seen.add(f);
       const p = f.memoizedProps;
-      if (typeof p?.handleSubmit === 'function' && typeof p.submitDisabled==='boolean'){
+      if(nested && typeof p?.input?.area?.submitComposer==='function'){
+        const {area,status,submit:flags,view}=p.input;
+        const action=area.composerLink?.submit??area.submitComposer;
+        candidates.add(f);
+        if(typeof action==='function'&&typeof flags?.blocked==='boolean'&&typeof flags.hasExecutionBlock==='boolean'&&
+          typeof status?.hasMessageContent==='boolean'&&'conversationId' in status&&'historyBlocksSubmit' in area&&view&&'inputInert' in view){
+          const wrongThread=draft?.kind==='local'&&status.conversationId!==draft.id;
+          const blocked=!!(wrongThread||flags.blocked||flags.hasExecutionBlock||flags.audioBlocked||flags.isSendLocked||
+            flags.workspacePolicyBlocked||flags.homePolicyBlocked||flags.interactionBlockReason||
+            area.historyBlocksSubmit||area.isInteractionBlocked||area.interactionsEnabled===false||area.modelChangePending||
+            area.isResumePending||view.inputInert||status.isHidden||(!status.hasMessageContent&&!status.hasPendingAttachmentContent));
+          found.set(f,{contract:'composer-input',submit:options=>action({...options,followUpGesture:'primary'}),blocked});
+        }
+      }else if (!nested && typeof p?.handleSubmit === 'function' && typeof p.submitDisabled==='boolean'){
         candidates.add(p.handleSubmit);
         const contract=['inputStatus','viewProps','historyBlocksSubmit','sendBlockReasons'].every(k=>k in p)?'status-view':'isResponseInProgress'in p?'response-state':null;
         if(contract&&(!api.p.composerContracts||api.p.composerContracts.includes(contract)))found.set(p.handleSubmit,{contract,submit:p.handleSubmit,blocked:!!(p.submitDisabled||p.isSubmitButtonLoading||p.isInteractionBlocked||p.historyBlocksSubmit)});
       }
       if (f.child) pending.push(f.child); if (f !== root && f.sibling) pending.push(f.sibling);
     }
-    if(found.size!==1||candidates.size!==1)return {recognized:false,error:t(candidates.size>1?'客户端存在多个提交接口，已停止本轮发送':'客户端提交接口未识别，请更新适配')};
+    if(pending.length||found.size!==1||candidates.size!==1)return {recognized:false,error:t(candidates.size>1?'客户端存在多个提交接口，已停止本轮发送':'客户端提交接口未识别，请更新适配')};
     return {recognized:true,...found.values().next().value};
   }
   function chatRoute(navigation) {
@@ -164,6 +178,10 @@
       return {discovery:api?.p.discovery??null,fingerprints:api?.p.fingerprints??null,composerContracts:api?.p.composerContracts??null,liveComposer:submission?{recognized:submission.recognized,contract:submission.contract??null,blocked:submission.blocked??null,error:submission.error??null}:null};
     },
     identity,
+    currentPath(store){
+      if(!api?.p.navigation||store?.scope!==api.scope)return null;
+      try{return store.get(api.initial[api.p.navigation])?.pathname??null;}catch{return null;}
+    },
     async taskSnapshot() {
       try{
         await init();const store=rootStore(),account=identity(store)?.accountId,p=api.p.monitor;
@@ -254,7 +272,7 @@
             for (let i = 0; i < 100; i++) {
               if (disposed || !isCurrent()) break;
               composer = currentComposer(draft);
-              submission=composer&&handler(composer.node);
+              submission=composer&&handler(composer.node,draft);
               if(submission&&!submission.recognized)break;
               if(submission&&!submission.blocked){submit=submission.submit;break;}
               composer = null; await wait(100);

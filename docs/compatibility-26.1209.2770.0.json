@@ -1,0 +1,49 @@
+{
+  "version": "26.1209.2770.0",
+  "checkedAt": "2026-12-13T03:59:30.280Z",
+  "client": "122ddf2348c09b756bb7e6f7186b4a8a3a13bc870c26f8cfac5b55a6842b6611",
+  "fingerprints": {
+    "348410.c259594015.js": "d2f5aedde2cc4eae0e76bfd961e4f14f2669ef7325ec77b4a7c40726ebef4043",
+    "async/448563.6989a96064.js": "bf7cfb3c8207847ea787fad3be6cca6a05c66a9b003fecf72bae8a2a0ce5ce3e",
+    "async/897228.23e5da3446.js": "1454e830dc8069d4e7beadf253754dfc2cf859162638f5ac7050a6076ea26e66",
+    "async/586229.00229fa9db.js": "fe0aaff449bebe9b22ed0c1312493752600f3c59f01477bb772f8540f3834814"
+  },
+  "composerContracts": [
+    "composer-input"
+  ],
+  "capabilities": {
+    "completion": true,
+    "send": true,
+    "shutdown": true
+  },
+  "isolatedRenderer": {
+    "features": {
+      "scope": "object",
+      "completionEvent": "object",
+      "readStorage": "function",
+      "navigation": "object",
+      "conversationBinding": "object",
+      "composerScope": "object",
+      "host": "object",
+      "quotaFetch": "function",
+      "clients": "object",
+      "hosts": "object",
+      "rawClients": "object"
+    },
+    "usage": {
+      "scope": "object",
+      "openModal": "function",
+      "usageModal": "function",
+      "turn": "object",
+      "recordReset": "function",
+      "decodeConversation": "function"
+    },
+    "route": "/local/:conversationId",
+    "sameStore": true
+  },
+  "liveSessionAttached": false,
+  "realDraftsSent": false,
+  "resetsConsumed": false,
+  "audioPlayed": false,
+  "shutdownTriggered": false
+}
